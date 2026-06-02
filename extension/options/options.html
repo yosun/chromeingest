@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Chrome Ingest – Options</title>
+  <link rel="stylesheet" href="../lib/ui-common.css" />
+  <style>
+    body { max-width: 920px; margin: 0 auto; padding: 24px; }
+    h1 { margin-top: 0; }
+    .grid { display: grid; grid-template-columns: 280px 1fr; gap: 16px; }
+    .backends-list { display: flex; flex-direction: column; gap: 6px; }
+    .backend-item { padding: 10px; border-radius: 6px; background: var(--row); cursor: pointer; border: 1px solid transparent; }
+    .backend-item.active { border-color: var(--accent); }
+    .backend-item small { color: var(--muted); display: block; word-break: break-all; }
+    .field { margin-bottom: 10px; }
+    .toolbar { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+    .templates code { background: var(--row); padding: 1px 4px; border-radius: 3px; }
+    details summary { cursor: pointer; }
+    .test-result { margin-top: 8px; font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; background: var(--row); padding: 8px; border-radius: 6px; max-height: 200px; overflow: auto; }
+    .headers-rows { display: flex; flex-direction: column; gap: 4px; }
+    .headers-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; }
+  </style>
+</head>
+<body>
+  <h1>Chrome Ingest</h1>
+  <p class="muted">Configure where captures go. Each capture renders the body template with the available variables and POSTs to the URL.</p>
+
+  <div class="section">
+    <h2>Permissions</h2>
+    <p class="muted">For most sites, grant access to all URLs so right-click ingest works everywhere. You can revoke at any time from <code>chrome://extensions</code>.</p>
+    <button id="grant-all">Grant access to all URLs</button>
+    <span id="all-urls-status" class="muted"></span>
+  </div>
+
+  <div class="section">
+    <h2>Backends</h2>
+    <div class="grid">
+      <div>
+        <div id="backends-list" class="backends-list"></div>
+        <div class="toolbar">
+          <button id="add-backend">+ Add backend</button>
+          <button class="secondary" id="reset-config">Reset</button>
+        </div>
+      </div>
+      <div id="editor"></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Defaults & behavior</h2>
+    <div class="field">
+      <label for="default-backend">Default backend</label>
+      <select id="default-backend"></select>
+    </div>
+    <div class="field row">
+      <label class="row" style="flex:1; align-items:center;">
+        <input type="checkbox" id="auto-send" style="width:auto; flex:0 0 auto; margin-right: 6px;" /> Auto-send when triggered from context menu / shortcuts
+      </label>
+    </div>
+    <div class="field row">
+      <label class="row" style="flex:1; align-items:center;">
+        <input type="checkbox" id="show-notifications" style="width:auto; flex:0 0 auto; margin-right: 6px;" /> Show desktop notifications
+      </label>
+    </div>
+    <div class="field">
+      <label for="history-limit">History limit</label>
+      <input id="history-limit" type="number" min="0" max="2000" />
+    </div>
+    <button id="save-settings">Save settings</button>
+    <span id="settings-saved" class="muted"></span>
+  </div>
+
+  <div class="section">
+    <h2>Body template variables</h2>
+    <p class="muted templates">
+      Use Mustache-style placeholders. Available context:
+      <code>{{source}}</code>, <code>{{kind}}</code>, <code>{{url}}</code>, <code>{{title}}</code>,
+      <code>{{text}}</code>, <code>{{markdown}}</code>, <code>{{capturedAt}}</code>,
+      <code>{{meta.foo}}</code> (dotted paths), and the JSON forms
+      <code>{{json:meta}}</code>, <code>{{json:payload}}</code>, <code>{{json:capture}}</code>.
+      Fallbacks: <code>{{title || "untitled"}}</code>.
+    </p>
+  </div>
+
+  <script type="module" src="options.js"></script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+/* The picker overlay is styled inline; this stylesheet exists so we can also
+   match resources expected by manifest.web_accessible_resources. */
+#__chrome-ingest-overlay { box-sizing: border-box; }

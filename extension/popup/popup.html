@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Chrome Ingest</title>
+  <link rel="stylesheet" href="../lib/ui-common.css" />
+  <style>
+    body { width: 360px; }
+    .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .actions button { padding: 8px; }
+    .footer { display: flex; justify-content: space-between; align-items: center; }
+    .preview { max-height: 160px; overflow: auto; font-family: ui-monospace, monospace; white-space: pre-wrap; background: var(--row); padding: 8px; border-radius: 6px; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <div class="section">
+    <div class="row" style="margin-bottom:8px;">
+      <label style="margin:0; flex: 0 0 60px;">Backend</label>
+      <select id="backend"></select>
+      <button class="secondary" id="open-options" style="flex: 0 0 auto;">Edit</button>
+    </div>
+    <div class="actions">
+      <button data-action="auto">Selection / Article</button>
+      <button data-action="page">Whole page</button>
+      <button data-action="article">Article only</button>
+      <button data-action="pick">Pick element</button>
+      <button id="gmail-thread" class="secondary">Gmail thread</button>
+      <button id="gmail-message" class="secondary">Gmail message</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="row" style="margin-bottom:6px;">
+      <h2 style="margin:0; flex:1;">Pending</h2>
+      <button class="secondary" id="discard" style="flex: 0 0 auto;" disabled>Discard</button>
+      <button id="send" style="flex: 0 0 auto;" disabled>Send</button>
+    </div>
+    <div id="pending-info" class="muted">Nothing captured yet. Choose an action above.</div>
+    <div id="pending-preview" class="preview" hidden></div>
+  </div>
+
+  <div class="section">
+    <div class="row" style="margin-bottom:6px;">
+      <h2 style="margin:0; flex:1;">Recent</h2>
+      <button class="secondary" id="open-side-panel" style="flex: 0 0 auto;">Side panel</button>
+    </div>
+    <div id="history" class="list"></div>
+  </div>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

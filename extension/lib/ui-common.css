@@ -1,0 +1,61 @@
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1a1a1a;
+  --muted: #666;
+  --border: #e0e0e0;
+  --accent: #1a73e8;
+  --accent-fg: #fff;
+  --danger: #d93025;
+  --ok: #188038;
+  --row: #f7f9fc;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1f1f1f;
+    --fg: #e8eaed;
+    --muted: #9aa0a6;
+    --border: #3c4043;
+    --accent: #8ab4f8;
+    --accent-fg: #202124;
+    --row: #292a2d;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+button {
+  font: inherit;
+  background: var(--accent);
+  color: var(--accent-fg);
+  border: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--border); }
+button.danger { background: var(--danger); color: #fff; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+input, select, textarea {
+  font: inherit;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  width: 100%;
+}
+textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; min-height: 120px; }
+label { display: block; margin: 6px 0 2px; color: var(--muted); font-size: 12px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row > * { flex: 1; }
+.muted { color: var(--muted); }
+.pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--row); font-size: 11px; }
+.pill.ok { background: rgba(24,128,56,0.15); color: var(--ok); }
+.pill.fail { background: rgba(217,48,37,0.15); color: var(--danger); }
+.section { padding: 12px; border-bottom: 1px solid var(--border); }
+.section h2 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.list { display: flex; flex-direction: column; gap: 6px; }
+.entry { background: var(--row); border-radius: 6px; padding: 8px; }
+.entry .meta { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+.entry .title { font-weight: 600; margin: 2px 0; word-break: break-word; }
+.kbd { font-family: ui-monospace, monospace; background: var(--row); padding: 1px 4px; border-radius: 3px; }

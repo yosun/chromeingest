@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Chrome Ingest – Side panel</title>
+  <link rel="stylesheet" href="../lib/ui-common.css" />
+  <style>
+    body { padding: 8px; }
+    .preview { font-family: ui-monospace, monospace; white-space: pre-wrap; background: var(--row); padding: 8px; border-radius: 6px; max-height: 240px; overflow: auto; font-size: 11px; }
+    .actions button { width: 100%; margin-bottom: 4px; }
+    .toolbar { display: flex; gap: 6px; margin-bottom: 8px; }
+    .toolbar select { flex: 1; }
+    .filter { padding: 6px; }
+  </style>
+</head>
+<body>
+  <div class="section">
+    <div class="toolbar">
+      <select id="backend"></select>
+      <button class="secondary" id="open-options" title="Settings">⚙︎</button>
+    </div>
+    <div class="actions">
+      <button data-action="auto">Capture selection or article</button>
+      <button data-action="page" class="secondary">Capture full page</button>
+      <button data-action="pick" class="secondary">Pick element</button>
+      <button id="gmail-thread" class="secondary">Gmail: current thread</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Pending</h2>
+    <div id="pending-info" class="muted">Nothing captured.</div>
+    <div id="pending-preview" class="preview" hidden></div>
+    <div class="row" style="margin-top:6px;">
+      <button id="discard" class="secondary" disabled>Discard</button>
+      <button id="send" disabled>Send</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>History</h2>
+    <input id="filter" class="filter" placeholder="Filter by title/url/kind…" />
+    <div id="history" class="list" style="margin-top: 6px;"></div>
+  </div>
+
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>
