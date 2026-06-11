@@ -1,0 +1,17 @@
+{
+  "name": "chrome-ingest-agent-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Reference agent server: drives the Chrome Ingest extension over WebSocket.",
+  "bin": {
+    "chrome-ingest-agent": "server.js"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "demo": "node demo-driver.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

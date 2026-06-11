@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Chrome Ingest",
-  "version": "0.1.0",
-  "description": "Versatile data ingestion from any page (Gmail, hard-to-copy sources, articles, selections) to any backend.",
+  "version": "0.2.0",
+  "description": "Ingest data from any page (Gmail, articles, selections) to any backend, and act as the hands and eyes of an AI browsing agent.",
   "permissions": [
     "activeTab",
     "scripting",
@@ -68,6 +68,10 @@
     },
     "open-side-panel": {
       "description": "Open Chrome Ingest side panel"
+    },
+    "agent-stop": {
+      "suggested_key": { "default": "Alt+Shift+S", "mac": "Alt+Shift+S" },
+      "description": "Emergency stop: disconnect AI agent browser control"
     }
   },
   "web_accessible_resources": [

@@ -14,6 +14,17 @@ import {
   updateHistoryEntry
 } from "../lib/storage.js";
 import { pageCapture } from "../lib/inject-page-capture.js";
+import { agentBridge } from "../lib/agent-bridge.js";
+import { agentNeededOrigins as agentNeededOriginsPure, evaluatePolicy } from "../lib/agent-protocol.js";
+import {
+  clearAgentLog,
+  generateToken,
+  getAgentConfig,
+  getAgentLog,
+  getAgentRuntime,
+  maskToken,
+  setAgentConfig
+} from "../lib/agent-storage.js";
 
 const CONTEXT_MENUS = [
   { id: "ingest-selection", title: "Ingest selection", contexts: ["selection"] },
@@ -32,6 +43,7 @@ chrome.runtime.onInstalled.addListener(async () => {
   for (const item of CONTEXT_MENUS) {
     try { await chrome.contextMenus.create(item); } catch { /* ignore duplicate */ }
   }
+  await maybeAutostartAgent();
 });
 
 chrome.runtime.onStartup?.addListener?.(async () => {
@@ -39,7 +51,55 @@ chrome.runtime.onStartup?.addListener?.(async () => {
   for (const item of CONTEXT_MENUS) {
     try { await chrome.contextMenus.create(item); } catch {}
   }
+  await maybeAutostartAgent();
 });
+
+async function maybeAutostartAgent() {
+  try {
+    const cfg = await getAgentConfig();
+    if (cfg.enabled && cfg.autoConnectOnStartup && cfg.endpoint) {
+      await agentBridge.start();
+    }
+  } catch (e) {
+    // surfaced via runtime status; don't crash the worker
+  }
+}
+
+// ---------- Agent ingest -> existing Capture_Pipeline ----------
+// Route the bridge's `ingest` method through the existing dispatch() so agent
+// captures flow through the same backend + history infrastructure (Req 22.1,
+// 22.2). The bridge passes a capture-spec { mode, backendId, dryRun }; here we
+// produce a real capture from the controlled tab and dispatch it.
+//
+// Map the requested ingest mode to a captureFromPage action. Unknown / missing
+// modes fall back to "auto".
+function ingestActionForMode(mode) {
+  switch (mode) {
+    case "article": return "article";
+    case "page": return "page";
+    case "selection": return "selection";
+    case "extract": return "article";
+    default: return "auto";
+  }
+}
+
+agentBridge.ingestHandler = async (params = {}) => {
+  const tabId = agentBridge.controlledTabId;
+  if (tabId == null) throw new Error("No controlled tab to ingest from");
+  const action = ingestActionForMode(params.mode);
+  const capture = await captureFromPage(tabId, action);
+  if (!capture) throw new Error("Nothing captured from the controlled tab");
+
+  // dispatch() records history (appendHistory) and sends to the backend. The
+  // dispatch result carries the recorded history entry id, status, and backend
+  // name to return to the Remote_Agent (Req 22.2).
+  const out = await dispatch(capture, { backendId: params.backendId, dryRun: params.dryRun });
+  return {
+    historyId: out?.entry?.id ?? null,
+    status: out?.entry?.status ?? null,
+    backendName: out?.entry?.backendName ?? ""
+  };
+};
 
 // ---------- Capture dispatchers ----------
 
@@ -244,6 +304,9 @@ chrome.commands.onCommand.addListener(async (command) => {
       await startPicker(tab.id);
     } else if (command === "open-side-panel") {
       await chrome.sidePanel.open({ tabId: tab.id });
+    } else if (command === "agent-stop") {
+      await agentBridge.stop("emergency stop (shortcut)");
+      notify("Agent stopped", "Browser control channel closed.");
     }
   } catch (err) {
     notify("Error", String(err && err.message ? err.message : err));
@@ -257,6 +320,14 @@ chrome.action.onClicked?.addListener?.(async (tab) => {
 
 // Allow the side panel to open with the action button when no popup is set per-site.
 chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: false }).catch(() => {});
+
+// Clear the controlled-tab reference when that tab is closed, so the agent does
+// not keep driving a dead tab (Req 18.3).
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (tabId === agentBridge.controlledTabId) {
+    agentBridge.controlledTabId = null;
+  }
+});
 
 // ---------- Runtime messages from UIs and content scripts ----------
 
@@ -339,6 +410,91 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           const granted = await chrome.permissions.request({ origins: ["<all_urls>"] });
           return sendResponse({ ok: true, granted });
         }
+
+        // ---------- Agent bridge ----------
+        case "agent:get": {
+          const config = await getAgentConfig();
+          const runtime = await getAgentRuntime();
+          // Don't leak the raw token to UI beyond a masked hint.
+          const masked = maskToken(config.token);
+          return sendResponse({ ok: true, config: { ...config, token: config.token ? "__SET__" : "", tokenHint: masked }, runtime, status: agentBridge.status });
+        }
+        case "agent:set": {
+          const partial = { ...(message.partial || {}) };
+          // "__SET__" sentinel means "leave token unchanged".
+          if (partial.token === "__SET__") delete partial.token;
+          const config = await setAgentConfig(partial);
+          await agentBridge.loadConfig();
+          return sendResponse({ ok: true, config: { ...config, token: config.token ? "__SET__" : "" } });
+        }
+        case "agent:generateToken": {
+          const token = generateToken();
+          await setAgentConfig({ token });
+          await agentBridge.loadConfig();
+          return sendResponse({ ok: true, token });
+        }
+        case "agent:connect": {
+          try {
+            // Host permissions must already be granted (requested from the UI
+            // during the click gesture). Verify and give a clear error if not.
+            await verifyAgentHostPermissions();
+            await agentBridge.start();
+            return sendResponse({ ok: true, status: agentBridge.status });
+          } catch (err) {
+            return sendResponse({ ok: false, error: String(err && err.message ? err.message : err) });
+          }
+        }
+        case "agent:neededOrigins": {
+          return sendResponse({ ok: true, origins: await agentNeededOrigins() });
+        }
+        case "agent:disconnect": {
+          await agentBridge.stop(message.reason || "stopped by user");
+          return sendResponse({ ok: true, status: agentBridge.status });
+        }
+        case "agent:status": {
+          return sendResponse({ ok: true, status: agentBridge.status, controlledTabId: agentBridge.controlledTabId, runtime: await getAgentRuntime() });
+        }
+        case "agent:log": {
+          return sendResponse({ ok: true, log: await getAgentLog() });
+        }
+        case "agent:clearLog": {
+          await clearAgentLog();
+          return sendResponse({ ok: true });
+        }
+        case "agent:execute": {
+          // Manual one-off action from the UI (useful for testing the executor
+          // without a live agent connection). Runs the same pure policy gate the
+          // live request path uses (enforcePolicy was removed in favor of the
+          // pure evaluatePolicy, task 7.1).
+          try {
+            agentBridge.config = await getAgentConfig();
+            const state = await agentBridge.policyState();
+            const decision = evaluatePolicy(message.method, message.params, state);
+            if (!decision.allow) throw new Error(decision.error);
+            const result = await agentBridge.execute(message.method, message.params || {});
+            return sendResponse({ ok: true, result });
+          } catch (err) {
+            return sendResponse({ ok: false, error: String(err && err.message ? err.message : err) });
+          }
+        }
+        case "agent:pause": {
+          await agentBridge.pause();
+          return sendResponse({ ok: true, status: agentBridge.status, paused: agentBridge.paused });
+        }
+        case "agent:resume": {
+          await agentBridge.resume();
+          return sendResponse({ ok: true, status: agentBridge.status, paused: agentBridge.paused });
+        }
+        case "agent:setTask": {
+          // An empty/missing label clears the task framing.
+          await agentBridge.setTask(message.label || "");
+          return sendResponse({ ok: true, taskLabel: agentBridge.taskLabel });
+        }
+        case "agent:confirmResponse": {
+          const resolved = agentBridge.resolveConfirmation(message.id, !!message.approved);
+          return sendResponse({ ok: true, resolved });
+        }
+
         default:
           return sendResponse({ ok: false, error: `Unknown message ${message.type}` });
       }
@@ -352,4 +508,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 async function activeTabId() {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   return tab?.id;
+}
+
+// Compute the minimum host origins the agent needs based on its allowlist.
+// Delegates to the shared pure transform so the service worker and bridge stay
+// consistent (Req 22.4).
+async function agentNeededOrigins() {
+  const cfg = await getAgentConfig();
+  return agentNeededOriginsPure(cfg.allowlist, cfg.allowAllDomains);
+}
+
+// Verify (don't request) that host permissions are present. Requests must come
+// from a UI gesture (popup/options), not the service worker.
+async function verifyAgentHostPermissions() {
+  const origins = await agentNeededOrigins();
+  if (!origins.length) return true; // activeTab still allows per-tab access
+  const has = await chrome.permissions.contains({ origins }).catch(() => false);
+  if (!has) {
+    throw new Error("Host permission for the allowlisted domains hasn't been granted yet. Click \"Grant agent domains\" in settings first.");
+  }
+  return true;
 }

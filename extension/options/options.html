@@ -19,6 +19,17 @@
     .test-result { margin-top: 8px; font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; background: var(--row); padding: 8px; border-radius: 6px; max-height: 200px; overflow: auto; }
     .headers-rows { display: flex; flex-direction: column; gap: 4px; }
     .headers-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; }
+    .callout { padding: 10px 12px; border-radius: 6px; margin: 10px 0; font-size: 12px; }
+    .callout.warn { background: rgba(217,48,37,0.1); border: 1px solid rgba(217,48,37,0.4); }
+    .agent-log { font-family: ui-monospace, monospace; font-size: 11px; max-height: 260px; overflow: auto; background: var(--row); border-radius: 6px; padding: 6px; margin-top: 6px; }
+    .agent-log .row-log { display: flex; gap: 8px; padding: 2px 0; border-bottom: 1px solid var(--border); }
+    .agent-log .row-log.fail { color: var(--danger); }
+    .agent-log .ts { color: var(--muted); flex: 0 0 64px; }
+    .agent-log .mth { flex: 0 0 110px; font-weight: 600; }
+    .confirm-prompt { padding: 12px; border-radius: 6px; margin: 10px 0; background: rgba(217,48,37,0.08); border: 1px solid rgba(217,48,37,0.5); }
+    .confirm-prompt .confirm-method { font-weight: 600; }
+    .confirm-prompt .confirm-params { font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-all; background: var(--row); padding: 6px; border-radius: 4px; margin: 6px 0; max-height: 160px; overflow: auto; }
+    .confirm-prompt .confirm-queue { color: var(--muted); font-size: 12px; }
   </style>
 </head>
 <body>
@@ -80,6 +91,174 @@
       <code>{{json:meta}}</code>, <code>{{json:payload}}</code>, <code>{{json:capture}}</code>.
       Fallbacks: <code>{{title || "untitled"}}</code>.
     </p>
+  </div>
+
+  <div class="section" id="agent-section">
+    <h2>AI Agent browser control</h2>
+    <p class="muted">
+      Let a remote AI agent drive a browser tab like a real user: navigate, click, type, scroll,
+      read the page, and take screenshots. The agent connects to the endpoint you configure and
+      sends actions; the extension executes them and streams back observations.
+    </p>
+    <div class="callout warn">
+      ⚠︎ This gives a remote service control over a browser tab using <strong>your logged-in sessions</strong>.
+      Keep <em>Observe-only</em> on until you trust the agent, restrict the domain allowlist, and use the
+      emergency stop (<span class="kbd">Alt+Shift+S</span>) any time.
+    </div>
+
+    <div id="ag-confirm-prompt" class="confirm-prompt" hidden>
+      <div><strong>Approval required</strong> — the agent wants to run a sensitive action.</div>
+      <div class="confirm-method">Method: <span id="ag-confirm-method"></span></div>
+      <div class="confirm-params" id="ag-confirm-params"></div>
+      <div class="toolbar">
+        <button id="ag-confirm-approve">Approve</button>
+        <button class="danger" id="ag-confirm-decline">Decline</button>
+        <span id="ag-confirm-queue" class="confirm-queue"></span>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Task label (attached to activity log entries)</label>
+      <input id="ag-task-label" placeholder="e.g. Research competitor pricing" />
+    </div>
+
+    <div class="field row" style="align-items:flex-end;">
+      <div style="flex:0 0 160px;">
+        <label>Transport</label>
+        <select id="ag-transport">
+          <option value="websocket">WebSocket (push)</option>
+          <option value="longpoll">HTTP long-poll</option>
+        </select>
+      </div>
+      <div style="flex:1;">
+        <label>Agent endpoint</label>
+        <input id="ag-endpoint" placeholder="wss://agent.example.com/browser   or   https://agent.example.com/poll" />
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Auth token (sent as <code>?token=</code> on WS, <code>Authorization: Bearer</code> on long-poll)</label>
+      <div class="row">
+        <input id="ag-token" placeholder="not set" />
+        <button class="secondary" id="ag-gen-token" style="flex:0 0 auto;">Generate</button>
+        <button class="secondary" id="ag-copy-token" style="flex:0 0 auto;">Copy</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Domain allowlist (one per line; supports <code>*.example.com</code>)</label>
+      <textarea id="ag-allowlist" rows="4" placeholder="example.com&#10;*.wikipedia.org"></textarea>
+      <label class="row" style="align-items:center; margin-top:6px;">
+        <input type="checkbox" id="ag-allow-all" style="width:auto; flex:0 0 auto; margin-right:6px;" />
+        Allow all domains (not recommended)
+      </label>
+    </div>
+
+    <div class="field grid" style="grid-template-columns: 1fr 1fr;">
+      <label class="row" style="align-items:center;">
+        <input type="checkbox" id="ag-observe" style="width:auto; flex:0 0 auto; margin-right:6px;" />
+        Observe-only (block clicks/typing/navigation)
+      </label>
+      <label class="row" style="align-items:center;">
+        <input type="checkbox" id="ag-eval" style="width:auto; flex:0 0 auto; margin-right:6px;" />
+        Allow JS evaluation (advanced)
+      </label>
+      <label class="row" style="align-items:center;">
+        <input type="checkbox" id="ag-active-tab" style="width:auto; flex:0 0 auto; margin-right:6px;" />
+        Control the active tab (else a dedicated tab)
+      </label>
+      <label class="row" style="align-items:center;">
+        <input type="checkbox" id="ag-foreground" style="width:auto; flex:0 0 auto; margin-right:6px;" />
+        Keep controlled tab in foreground (needed for screenshots)
+      </label>
+      <label class="row" style="align-items:center;">
+        <input type="checkbox" id="ag-autoreconnect" style="width:auto; flex:0 0 auto; margin-right:6px;" />
+        Auto-reconnect
+      </label>
+      <label class="row" style="align-items:center;">
+        <input type="checkbox" id="ag-autostart" style="width:auto; flex:0 0 auto; margin-right:6px;" />
+        Auto-connect on browser startup
+      </label>
+    </div>
+
+    <div class="field row">
+      <div style="flex:1;">
+        <label>Home URL (for dedicated tab)</label>
+        <input id="ag-home" placeholder="about:blank" />
+      </div>
+      <div style="flex:0 0 160px;">
+        <label>Max actions / second</label>
+        <input id="ag-rate" type="number" min="1" max="50" />
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <button id="ag-save">Save agent settings</button>
+      <button class="secondary" id="ag-grant">Grant agent domains</button>
+      <button class="secondary" id="ag-connect">Connect</button>
+      <button class="danger" id="ag-disconnect">Disconnect</button>
+      <span id="ag-status" class="pill">disconnected</span>
+      <span id="ag-saved" class="muted"></span>
+    </div>
+
+    <details style="margin-top:12px;">
+      <summary>Manual action tester</summary>
+      <p class="muted">Run a single method against the controlled tab (uses current saved policy). Handy for verifying the executor without a live agent.</p>
+      <div class="row">
+        <select id="ag-test-method" style="flex:0 0 160px;">
+          <option>getState</option>
+          <option>snapshot</option>
+          <option>extract</option>
+          <option>screenshot</option>
+          <option>navigate</option>
+          <option>click</option>
+          <option>type</option>
+          <option>scroll</option>
+          <option>waitFor</option>
+        </select>
+        <input id="ag-test-params" placeholder='{"url":"https://example.com"}' />
+        <button id="ag-test-run" style="flex:0 0 auto;">Run</button>
+      </div>
+      <div id="ag-test-result" class="test-result" hidden></div>
+    </details>
+
+    <details style="margin-top:12px;" open>
+      <summary>Activity log</summary>
+      <div class="toolbar">
+        <button class="secondary" id="ag-refresh-log">Refresh</button>
+        <button class="secondary" id="ag-clear-log">Clear</button>
+      </div>
+      <div id="ag-log" class="agent-log"></div>
+    </details>
+
+    <details style="margin-top:12px;">
+      <summary>Protocol reference (for your agent server)</summary>
+      <pre class="test-result" style="max-height:none;">Messages (JSON):
+  request:  { "id": "1", "method": "click", "params": { "ref": 12 } }
+  response: { "id": "1", "ok": true, "result": { ... } }
+            { "id": "1", "ok": false, "error": { "message": "..." } }
+
+Methods:
+  getState                              -> { url, title, scrollY, ... }
+  snapshot { viewportOnly?, withText?, marks?, max? }
+                                        -> { url, title, elements:[{ref,role,name,...}], text? }
+  extract  { limit?, withHtml? }        -> { url, title, text, html? }
+  screenshot { format?, quality?, marks? } -> { dataUrl, marks? }
+  navigate { url, waitForLoad? }        (allowlist-checked)
+  goBack | goForward | reload
+  click    { ref | selector | text, button?, clickCount? }
+  type     { ref | selector, text, clear?, pressEnter?, delay? }
+  pressKey { key, ctrl?, meta?, shift?, alt?, ref? }
+  scroll   { dy? | direction? | top? | bottom? | ref? }
+  hover    { ref | selector }
+  selectOption { ref | selector, value? | label? }
+  waitFor  { selector? | text? | gone? | readyState? | ms?, timeout? }
+  evaluate { expression }               (requires Allow JS evaluation)
+  tabs.list | tabs.new | tabs.activate | tabs.close
+
+Typical loop: snapshot -> decide -> click/type -> waitFor -> snapshot ...
+Refer to elements by the numeric "ref" from the latest snapshot.</pre>
+    </details>
   </div>
 
   <script type="module" src="options.js"></script>

@@ -137,6 +137,59 @@ async function init() {
     if (tab?.id) await chrome.sidePanel.open({ tabId: tab.id });
     window.close();
   });
+
+  await initAgentControl();
+}
+
+function agentPill(status, paused) {
+  const el = $("#agent-status");
+  if (el) {
+    const connected = status === "connected";
+    const label = connected && paused ? "paused" :
+      connected ? "live" : status === "connecting" ? "connecting" : status === "error" ? "error" : "off";
+    el.textContent = label;
+    el.className = "pill" + (connected && paused ? " warn" : connected ? " ok" : status === "error" ? " fail" : "");
+  }
+  const btn = $("#agent-pause");
+  if (btn) {
+    btn.textContent = (status === "connected" && paused) ? "Resume" : "Pause";
+    btn.dataset.paused = (status === "connected" && paused) ? "1" : "";
+  }
+}
+
+async function refreshAgent() {
+  const res = await send({ type: "agent:get" });
+  if (!res?.ok) return;
+  const c = res.config;
+  agentPill(res.status || res.runtime?.status || "disconnected", res.runtime?.paused);
+  const parts = [];
+  parts.push(c.observeOnly ? "observe-only" : "full control");
+  parts.push(c.allowAllDomains ? "all domains" : `${(c.allowlist || []).length} domain(s)`);
+  if (c.controlledTabId || res.runtime?.controlledTabId) parts.push("tab #" + (res.runtime?.controlledTabId));
+  $("#agent-summary").textContent = (c.endpoint ? "" : "No endpoint set. ") + parts.join(" · ");
+}
+
+async function initAgentControl() {
+  await refreshAgent();
+  $("#agent-connect").addEventListener("click", async () => {
+    const res = await send({ type: "agent:connect" });
+    if (!res?.ok) { alert(res?.error || "Connect failed. Open settings to configure the endpoint."); }
+    await refreshAgent();
+  });
+  $("#agent-pause").addEventListener("click", async () => {
+    const paused = $("#agent-pause").dataset.paused === "1";
+    await send({ type: paused ? "agent:resume" : "agent:pause" });
+    await refreshAgent();
+  });
+  $("#agent-stop").addEventListener("click", async () => {
+    await send({ type: "agent:set", partial: { enabled: false } });
+    await send({ type: "agent:disconnect" });
+    await refreshAgent();
+  });
+  $("#agent-settings").addEventListener("click", () => chrome.runtime.openOptionsPage());
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg?.type === "agent:status") { agentPill(msg.status, msg.paused); refreshAgent(); }
+  });
 }
 
 init();

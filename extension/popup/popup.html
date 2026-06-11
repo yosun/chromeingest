@@ -10,6 +10,7 @@
     .actions button { padding: 8px; }
     .footer { display: flex; justify-content: space-between; align-items: center; }
     .preview { max-height: 160px; overflow: auto; font-family: ui-monospace, monospace; white-space: pre-wrap; background: var(--row); padding: 8px; border-radius: 6px; font-size: 11px; }
+    .pill.warn { background: rgba(180,120,0,0.18); color: #b47800; }
   </style>
 </head>
 <body>
@@ -37,6 +38,20 @@
     </div>
     <div id="pending-info" class="muted">Nothing captured yet. Choose an action above.</div>
     <div id="pending-preview" class="preview" hidden></div>
+  </div>
+
+  <div class="section">
+    <div class="row" style="margin-bottom:6px;">
+      <h2 style="margin:0; flex:1;">AI Agent control</h2>
+      <span id="agent-status" class="pill">off</span>
+    </div>
+    <div id="agent-summary" class="muted" style="font-size:11px;">Disconnected.</div>
+    <div class="row" style="margin-top:6px;">
+      <button class="secondary" id="agent-connect" style="flex:1;">Connect</button>
+      <button class="secondary" id="agent-pause" style="flex:1;">Pause</button>
+      <button class="danger" id="agent-stop" style="flex:1;">Stop</button>
+      <button class="secondary" id="agent-settings" style="flex:0 0 auto;">⚙︎</button>
+    </div>
   </div>
 
   <div class="section">

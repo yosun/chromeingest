@@ -1,0 +1,14 @@
+{
+  "name": "chrome-ingest",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Chrome extension to ingest data to any backend and act as the hands+eyes of an AI browsing agent.",
+  "scripts": {
+    "test": "node scripts/test-template.mjs && node scripts/test-agent-protocol.mjs && node scripts/run-agent-tests.mjs"
+  },
+  "devDependencies": {
+    "fast-check": "4.8.0",
+    "jsdom": "29.1.1"
+  }
+}
