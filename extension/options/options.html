@@ -179,6 +179,10 @@
         <input type="checkbox" id="ag-autostart" style="width:auto; flex:0 0 auto; margin-right:6px;" />
         Auto-connect on browser startup
       </label>
+      <label class="row" style="align-items:center;">
+        <input type="checkbox" id="ag-confirm" style="width:auto; flex:0 0 auto; margin-right:6px;" />
+        Confirm sensitive actions (eval, upload, cross-site navigation)
+      </label>
     </div>
 
     <div class="field row">
@@ -206,15 +210,29 @@
       <p class="muted">Run a single method against the controlled tab (uses current saved policy). Handy for verifying the executor without a live agent.</p>
       <div class="row">
         <select id="ag-test-method" style="flex:0 0 160px;">
+          <option>ping</option>
+          <option>describe</option>
           <option>getState</option>
           <option>snapshot</option>
           <option>extract</option>
           <option>screenshot</option>
           <option>navigate</option>
+          <option>goBack</option>
+          <option>goForward</option>
+          <option>reload</option>
           <option>click</option>
           <option>type</option>
+          <option>pressKey</option>
           <option>scroll</option>
+          <option>hover</option>
+          <option>selectOption</option>
           <option>waitFor</option>
+          <option>evaluate</option>
+          <option>ingest</option>
+          <option>tabs.list</option>
+          <option>tabs.new</option>
+          <option>tabs.activate</option>
+          <option>tabs.close</option>
         </select>
         <input id="ag-test-params" placeholder='{"url":"https://example.com"}' />
         <button id="ag-test-run" style="flex:0 0 auto;">Run</button>

@@ -35,7 +35,7 @@ function renderPending() {
     $("#pending-preview").hidden = true;
     return;
   }
-  $("#pending-info").innerHTML = `<strong>${escapeHtml(pending.title || pending.url || "(untitled)")}</strong> · <span class="pill">${pending.kind}</span>`;
+  $("#pending-info").innerHTML = `<strong>${escapeHtml(pending.title || pending.url || "(untitled)")}</strong> · <span class="pill">${escapeHtml(pending.kind)}</span>`;
   $("#pending-preview").hidden = false;
   $("#pending-preview").textContent = (pending.markdown || pending.text || JSON.stringify(pending.payload, null, 2)).slice(0, 8000);
 }
@@ -63,7 +63,7 @@ function renderHistory() {
     div.className = "entry";
     const status = h.status === "sent" ? '<span class="pill ok">sent</span>' :
       h.status === "failed" ? '<span class="pill fail">failed</span>' :
-      `<span class="pill">${h.status}</span>`;
+      `<span class="pill">${escapeHtml(h.status)}</span>`;
     div.innerHTML = `
       <div class="meta">
         <span>${escapeHtml(h.kind)} • ${escapeHtml(h.backendName || "?")}</span>
@@ -72,9 +72,9 @@ function renderHistory() {
       <div class="title">${escapeHtml(h.title || h.url || "(untitled)")}</div>
       <div class="muted" style="font-size:11px; word-break: break-all;">${escapeHtml(h.url || "")}</div>
       <div class="row" style="margin-top:6px;">
-        <button class="secondary" data-act="view" data-id="${h.id}">View</button>
-        <button class="secondary" data-act="copy" data-id="${h.id}">Copy MD</button>
-        <button data-act="retry" data-id="${h.id}">Retry</button>
+        <button class="secondary" data-act="view" data-id="${escapeHtml(h.id)}">View</button>
+        <button class="secondary" data-act="copy" data-id="${escapeHtml(h.id)}">Copy MD</button>
+        <button data-act="retry" data-id="${escapeHtml(h.id)}">Retry</button>
       </div>
     `;
     wrap.appendChild(div);

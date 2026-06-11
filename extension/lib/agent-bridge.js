@@ -14,15 +14,20 @@
 import {
   METHODS,
   PROTOCOL_VERSION,
+  RPC_ERROR_CODES,
   isAllowedHost,
   isSensitiveAction,
-  toError,
+  isJsonRpcRequest,
+  successResponse,
+  errorResponse,
+  rpcError,
   encodeMessage,
   decodeMessage,
   evaluatePolicy,
   withinRateLimit,
   makeRequestId
 } from "./agent-protocol.js";
+import { TOOL_DEFINITIONS } from "./agent-tools.js";
 import { getAgentConfig, appendAgentLog, setAgentRuntime } from "./agent-storage.js";
 
 export class AgentBridge {
@@ -34,6 +39,7 @@ export class AgentBridge {
     this.controlledTabId = null;
     this.actionTimes = [];
     this.reconnectTimer = null;
+    this.reconnectAttempts = 0;
     this.shouldRun = false;
     this.lastError = null;
     this.paused = false;
@@ -162,7 +168,9 @@ export class AgentBridge {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       return this.send(message);
     }
-    if (this.config?.endpoint) {
+    // Only the long-poll transport can deliver events over HTTP POST; on the
+    // websocket transport a closed socket means there is nowhere to send.
+    if (this.config?.transport === "longpoll" && this.config?.endpoint) {
       const url = new URL(this.config.endpoint);
       fetch(url.toString(), {
         method: "POST",
@@ -174,15 +182,19 @@ export class AgentBridge {
     return false;
   }
 
+  // Exponential backoff starting at 2 s, capped at 30 s; the attempt counter
+  // resets when a connection opens successfully.
   scheduleReconnect() {
     if (!this.shouldRun || !this.config.autoReconnect) return;
     clearTimeout(this.reconnectTimer);
+    const delay = Math.min(2000 * 2 ** this.reconnectAttempts, 30000);
+    this.reconnectAttempts++;
     this.reconnectTimer = setTimeout(() => {
       if (this.shouldRun) {
         if (this.config.transport === "websocket") this.connectWebSocket();
         else this.connectLongPoll();
       }
-    }, 2000);
+    }, delay);
   }
 
   // ---------- WebSocket transport ----------
@@ -210,6 +222,7 @@ export class AgentBridge {
     this.ws = ws;
 
     ws.onopen = async () => {
+      this.reconnectAttempts = 0;
       await this.setStatus("connected");
       this.send({ type: "hello", protocol: PROTOCOL_VERSION, token: this.config.token, capabilities: this.capabilities() });
       await appendAgentLog({ kind: "system", message: "Connected to agent (websocket)" });
@@ -223,7 +236,14 @@ export class AgentBridge {
     ws.onerror = () => { this.lastError = "WebSocket error"; };
     ws.onclose = async () => {
       this.ws = null;
-      if (this.shouldRun) { await this.setStatus("connecting"); this.scheduleReconnect(); }
+      if (!this.shouldRun) return;
+      if (this.config.autoReconnect) {
+        await this.setStatus("connecting");
+        this.scheduleReconnect();
+      } else {
+        // No reconnect coming: don't leave the status stuck on "connecting".
+        await this.setStatus("error", { lastError: this.lastError || "Connection closed" });
+      }
     };
   }
 
@@ -236,9 +256,11 @@ export class AgentBridge {
   }
 
   // ---------- HTTP long-poll transport ----------
-  // Protocol: GET {endpoint}?token=...  -> returns a request (or 204 no-content)
-  //           POST {endpoint} with { response } body
+  // Protocol (auth via the Authorization: Bearer header):
+  //   GET  {endpoint}  -> returns one pending request (or 204 no-content)
+  //   POST {endpoint}  -> delivers the id-correlated response (or an event)
   async connectLongPoll() {
+    this.reconnectAttempts = 0;
     await this.setStatus("connected");
     await appendAgentLog({ kind: "system", message: "Connected to agent (long-poll)" });
     while (this.shouldRun) {
@@ -287,6 +309,8 @@ export class AgentBridge {
   }
 
   // ---------- request handling ----------
+  // Accepts both wire dialects (JSON-RPC 2.0 and legacy { id, method, params })
+  // and answers in the dialect the request arrived in (see docs/PROTOCOL.md).
   async handleRequest(msg) {
     if (!msg || typeof msg !== "object") return null;
     if (msg.type === "hello" || msg.type === "ack" || msg.type === "ping") {
@@ -294,16 +318,17 @@ export class AgentBridge {
     }
     const { id, method, params } = msg;
     if (!method) return null;
+    const jsonrpc = isJsonRpcRequest(msg);
 
     // Verify token if the server re-sends it per-message.
     if (this.config.token && msg.token && msg.token !== this.config.token) {
-      return { id, ok: false, error: { message: "Bad token" } };
+      return errorResponse(id, rpcError("Bad token", RPC_ERROR_CODES.AUTH_FAILED), jsonrpc);
     }
 
     try {
       const state = await this.policyState();
       const decision = evaluatePolicy(method, params, state);
-      if (!decision.allow) throw new Error(decision.error);
+      if (!decision.allow) throw rpcError(decision.error, decision.code);
       this.rateLimit();
       // Final gate before execution: a Sensitive_Action requires user approval
       // when confirmation-required mode is on. requestConfirmation withholds
@@ -313,17 +338,18 @@ export class AgentBridge {
         const outcome = {};
         const approved = await this.requestConfirmation(method, params, outcome);
         if (!approved) {
-          throw new Error(outcome.reason === "timeout"
+          throw rpcError(outcome.reason === "timeout"
             ? `Confirmation for "${method}" timed out`
-            : `Sensitive action "${method}" was declined`);
+            : `Sensitive action "${method}" was declined`,
+          RPC_ERROR_CODES.CONFIRMATION_DECLINED);
         }
       }
       const result = await this.execute(method, params || {});
       await appendAgentLog({ kind: "action", method, params: this.redact(params), ok: true });
-      return { id, ok: true, result };
+      return successResponse(id, result, jsonrpc);
     } catch (err) {
       await appendAgentLog({ kind: "action", method, params: this.redact(params), ok: false, error: String(err.message || err) });
-      return { id, ok: false, error: toError(err) };
+      return errorResponse(id, err, jsonrpc);
     }
   }
 
@@ -413,7 +439,7 @@ export class AgentBridge {
     const max = this.config.maxActionsPerSecond || 10;
     this.actionTimes = this.actionTimes.filter((t) => now - t < windowMs);
     if (!withinRateLimit(this.actionTimes, now, max)) {
-      throw new Error("Rate limit exceeded");
+      throw rpcError("Rate limit exceeded", RPC_ERROR_CODES.RATE_LIMITED);
     }
     this.actionTimes.push(now);
   }
@@ -478,6 +504,8 @@ export class AgentBridge {
     switch (method) {
       case "ping":
         return { pong: true, protocol: PROTOCOL_VERSION, ts: Date.now() };
+      case "describe":
+        return { protocol: PROTOCOL_VERSION, capabilities: this.capabilities(), tools: TOOL_DEFINITIONS };
       case "getState":
         return this.callDom("getState", params);
       case "snapshot":
@@ -518,6 +546,7 @@ export class AgentBridge {
       case "scroll":
       case "hover":
       case "selectOption":
+      case "upload":
       case "waitFor":
         return this.callDom(method, params);
 
@@ -576,13 +605,18 @@ export class AgentBridge {
         marksApplied = false;
       }
     }
-    const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
-      format: params.format === "png" ? "png" : "jpeg",
-      quality: params.quality ?? 60
-    }).catch((e) => {
+    let dataUrl;
+    try {
+      dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
+        format: params.format === "png" ? "png" : "jpeg",
+        quality: params.quality ?? 60
+      });
+    } catch (e) {
       throw new Error("Screenshot failed (the controlled tab must be active/visible; enable 'foreground'): " + (e.message || e));
-    });
-    if (marksApplied) await this.clearMarks();
+    } finally {
+      // Never leave the numbered overlay on the page, even when capture fails.
+      if (marksApplied) await this.clearMarks();
+    }
     return { dataUrl, marks: nodes ? nodes.map((n) => ({ ref: n.ref, role: n.role, name: n.name, rect: n.rect })) : undefined };
   }
 

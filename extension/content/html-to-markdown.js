@@ -10,7 +10,11 @@
 
   function isVisible(el) {
     if (!(el instanceof Element)) return true;
-    const style = el.ownerDocument.defaultView.getComputedStyle(el);
+    // Detached documents (e.g. DOMParser output) have no defaultView; treat
+    // their elements as visible rather than crashing.
+    const view = el.ownerDocument.defaultView;
+    if (!view) return true;
+    const style = view.getComputedStyle(el);
     if (style.display === "none" || style.visibility === "hidden") return false;
     return true;
   }

@@ -1,16 +1,68 @@
 // Shared protocol definitions for the AI-agent browser bridge.
 //
 // The agent (your server / LLM loop) is the "brain"; the extension is the
-// "hands and eyes". Communication is JSON-RPC-ish:
+// "hands and eyes". Two wire dialects are accepted on every transport
+// (see docs/PROTOCOL.md for the full spec):
 //
-//   request:  { id, method, params }
-//   response: { id, ok: true, result } | { id, ok: false, error }
-//   event:    { type: "event", event, data }   (extension -> agent, unsolicited)
+//   JSON-RPC 2.0 (standard, preferred):
+//     request:  { jsonrpc: "2.0", id, method, params }
+//     response: { jsonrpc: "2.0", id, result } | { jsonrpc: "2.0", id, error: { code, message, data? } }
+//     event:    { jsonrpc: "2.0", method: "event", params: { event, data } }  (notification)
 //
-// Methods are intentionally high-level and user-like so an LLM can drive a page
-// the way a person would.
+//   legacy (pre-1.1, still supported):
+//     request:  { id, method, params }
+//     response: { id, ok: true, result } | { id, ok: false, error: { message } }
+//     event:    { type: "event", event, data }
+//
+// The extension replies in the dialect each request arrived in. Methods are
+// intentionally high-level and user-like so an LLM can drive a page the way a
+// person would.
 
-export const PROTOCOL_VERSION = "1.0";
+export const PROTOCOL_VERSION = "1.1";
+
+// JSON-RPC 2.0 error codes. -32700..-32600 are reserved by the spec;
+// -32000..-32099 are the implementation-defined range used for domain errors.
+export const RPC_ERROR_CODES = {
+  PARSE_ERROR: -32700,
+  INVALID_REQUEST: -32600,
+  METHOD_NOT_FOUND: -32601,
+  INVALID_PARAMS: -32602,
+  INTERNAL_ERROR: -32603,
+  EXECUTION_FAILED: -32000,
+  POLICY_BLOCKED: -32001,
+  RATE_LIMITED: -32002,
+  CONFIRMATION_DECLINED: -32003,
+  AUTH_FAILED: -32004
+};
+
+// True when a decoded inbound message is a JSON-RPC 2.0 request.
+export function isJsonRpcRequest(msg) {
+  return !!msg && msg.jsonrpc === "2.0" && typeof msg.method === "string";
+}
+
+// Build an id-correlated success response in the requested dialect.
+export function successResponse(id, result, jsonrpc = false) {
+  return jsonrpc ? { jsonrpc: "2.0", id, result } : { id, ok: true, result };
+}
+
+// Build an id-correlated error response in the requested dialect. `err` may be
+// anything toError accepts; an `rpcCode` property on it selects the JSON-RPC
+// error code (defaults to EXECUTION_FAILED).
+export function errorResponse(id, err, jsonrpc = false) {
+  const normalized = toError(err);
+  if (!jsonrpc) return { id, ok: false, error: normalized };
+  const code = (err && err.rpcCode) || RPC_ERROR_CODES.EXECUTION_FAILED;
+  const error = { code, message: normalized.message };
+  if (normalized.name && normalized.name !== "Error") error.data = { name: normalized.name };
+  return { jsonrpc: "2.0", id, error };
+}
+
+// Construct an Error carrying a JSON-RPC error code for errorResponse().
+export function rpcError(message, code) {
+  const e = new Error(message);
+  e.rpcCode = code;
+  return e;
+}
 
 // State-changing methods (blocked in observe-only mode).
 export const MUTATING_METHODS = new Set([
@@ -37,6 +89,7 @@ export const MUTATING_METHODS = new Set([
 // to cover the full METHODS set (Req 13.2, 17.3).
 export const OBSERVATION_METHODS = new Set([
   "ping",
+  "describe",
   "getState",
   "snapshot",
   "extract",
@@ -57,6 +110,7 @@ export const SENSITIVE_METHODS = new Set(["evaluate", "upload"]);
 // All methods the executor understands. Used to validate inbound requests.
 export const METHODS = new Set([
   "ping",
+  "describe",
   "getState",
   "snapshot",
   "extract",
@@ -225,30 +279,31 @@ export function evaluatePolicy(method, params, state) {
 
   // 1. Method membership (Req 5.1, 5.2).
   if (!METHODS.has(method)) {
-    return { allow: false, error: `Unknown method: ${method}`, sensitive };
+    return { allow: false, error: `Unknown method: ${method}`, code: RPC_ERROR_CODES.METHOD_NOT_FOUND, sensitive };
   }
 
   const mutating = MUTATING_METHODS.has(method);
+  const blocked = RPC_ERROR_CODES.POLICY_BLOCKED;
 
   // 2. Pause gate: refuse mutating methods while paused (Req 17.2).
   if (mutating && paused) {
-    return { allow: false, error: "Blocked: agent control is paused", sensitive };
+    return { allow: false, error: "Blocked: agent control is paused", code: blocked, sensitive };
   }
 
   // 3. Observe-only gate: refuse mutating methods in observe-only mode (Req 13.1).
   if (mutating && observeOnly) {
-    return { allow: false, error: `Blocked: "${method}" is not allowed in observe-only mode`, sensitive };
+    return { allow: false, error: `Blocked: "${method}" is not allowed in observe-only mode`, code: blocked, sensitive };
   }
 
   // 4. Eval gate: refuse evaluation while the JS-eval permission is off (Req 14.1).
   if (EVAL_METHODS.has(method) && !allowEval) {
-    return { allow: false, error: 'Blocked: JS evaluation is disabled (enable "allowEval")', sensitive };
+    return { allow: false, error: 'Blocked: JS evaluation is disabled (enable "allowEval")', code: blocked, sensitive };
   }
 
   // 5a. Target-host allowlist for navigation / tab creation (Req 12.5).
   if ((method === "navigate" || method === "tabs.new") && params?.url) {
     if (!isAllowedHost(params.url, allowlist, allowAllDomains)) {
-      return { allow: false, error: `Blocked: ${hostOf(params.url)} is not in the allowlist`, sensitive };
+      return { allow: false, error: `Blocked: ${hostOf(params.url)} is not in the allowlist`, code: blocked, sensitive };
     }
   }
 
@@ -256,7 +311,7 @@ export function evaluatePolicy(method, params, state) {
   // enforced when the current host is known (e.g. not about:blank).
   if (mutating && currentHost) {
     if (!isHostAllowed(currentHost, allowlist, allowAllDomains)) {
-      return { allow: false, error: `Blocked: ${currentHost} is not in the allowlist`, sensitive };
+      return { allow: false, error: `Blocked: ${currentHost} is not in the allowlist`, code: blocked, sensitive };
     }
   }
 

@@ -9,7 +9,9 @@
   },
   "scripts": {
     "start": "node server.js",
-    "demo": "node demo-driver.js"
+    "demo": "node demo-driver.js",
+    "gemini": "node gemini-driver.js",
+    "bedrock": "node bedrock-driver.js"
   },
   "dependencies": {
     "ws": "^8.18.0"

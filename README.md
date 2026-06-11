@@ -25,11 +25,12 @@ A Manifest V3 Chrome extension with two jobs:
 
 ### AI agent browser control
 - A remote agent connects to the extension and drives a tab like a real user.
-- High-level, user-like action protocol (navigate / click / type / scroll / snapshot / screenshot…).
+- High-level, user-like action protocol (navigate / click / type / scroll / snapshot / screenshot…) — **JSON-RPC 2.0** on the wire, fully specified in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+- **Provider-neutral tool manifest** + adapters so cloud-hosted LLMs (Gemini API, Amazon Bedrock, Anthropic, OpenAI-compatible) can drive the browser via ordinary function calling — see [docs/CLOUD-AGENTS.md](docs/CLOUD-AGENTS.md).
 - **Indexed snapshots**: each interactable element gets a numeric `ref` so the agent says `click(12)` instead of fighting brittle selectors.
 - **Set-of-marks screenshots**: numbered overlays for vision models.
 - Two transports: **WebSocket** (server push) or **HTTP long-poll**.
-- Reference agent server + scripted demo driver in `agent-server/`.
+- Reference agent server + scripted demo, Gemini, and Bedrock drivers in `agent-server/`.
 
 #### Safety (enforced in the extension, not the remote)
 - **Disabled by default.** You must turn it on and connect.
@@ -112,7 +113,9 @@ A reference WebSocket server lives in `agent-server/`:
 ```bash
 cd agent-server
 npm install
-TOKEN=$(openssl rand -hex 16) npm start    # prints the token + ws://localhost:8787
+export TOKEN=$(openssl rand -hex 16)
+echo "$TOKEN"      # paste this into the extension options
+npm start          # listens on ws://localhost:8787
 ```
 
 ### 2. Configure the extension
@@ -142,20 +145,22 @@ TOKEN=yourtoken npm run demo
 
 ### Protocol
 
-Messages are JSON over the transport:
+The wire protocol is **JSON-RPC 2.0** (the legacy `{id, ok, result|error}`
+dialect from pre-1.1 versions is still accepted and answered in kind):
 
 ```jsonc
 // agent -> extension
-{ "id": "1", "method": "click", "params": { "ref": 12 } }
+{ "jsonrpc": "2.0", "id": 1, "method": "click", "params": { "ref": 12 } }
 // extension -> agent
-{ "id": "1", "ok": true, "result": { /* ... */ } }
-{ "id": "1", "ok": false, "error": { "message": "Blocked: evil.com is not in the allowlist" } }
+{ "jsonrpc": "2.0", "id": 1, "result": { /* ... */ } }
+{ "jsonrpc": "2.0", "id": 1, "error": { "code": -32001, "message": "Blocked: evil.com is not in the allowlist" } }
 ```
 
 Methods (the agent refers to elements by the numeric `ref` from the latest `snapshot`):
 
 | Method | Purpose |
 | --- | --- |
+| `ping` / `describe` | Health check / protocol version, capabilities, and the machine-readable tool manifest |
 | `getState` | URL, title, scroll position, selection, modal presence |
 | `snapshot {viewportOnly?, withText?, marks?, max?}` | Indexed list of interactable elements (+ optional page text) |
 | `extract {limit?, withHtml?}` | Readable page text (and optional raw HTML) |
@@ -168,15 +173,34 @@ Methods (the agent refers to elements by the numeric `ref` from the latest `snap
 | `scroll {dy?\|direction?\|top?\|bottom?\|ref?}` | Scroll page or to an element |
 | `hover {ref\|selector}` | Hover |
 | `selectOption {ref\|selector, value?\|label?}` | Pick a `<select>` option |
+| `upload {ref\|selector, files}` | Attach synthesized files to a file input |
 | `waitFor {selector?\|text?\|gone?\|readyState?\|ms?, timeout?}` | Wait for a condition |
 | `evaluate {expression}` | Run JS (requires the JS-eval opt-in) |
+| `ingest {mode?, backendId?, dryRun?}` | Capture the page through the configured ingest backend |
 | `tabs.list` / `tabs.new` / `tabs.activate` / `tabs.close` | Tab management |
 
 Typical loop: `snapshot` → decide → `click`/`type` → `waitFor` → `snapshot` …
 
-### Making it autonomous with an LLM
+Full spec — transports, auth, error codes, policy gates: **[docs/PROTOCOL.md](docs/PROTOCOL.md)**.
 
-Swap the scripted `decide()` in `agent-server/demo-driver.js` for an LLM call: feed the model the `snapshot` (and/or a `marks` screenshot), let it choose the next action as a tool call mapping to a protocol method, execute it, observe, and repeat until the task is done.
+### Driving it from a cloud LLM (Gemini, Bedrock, …)
+
+Every protocol method is published as a provider-neutral tool manifest
+(`extension/lib/agent-tools.js`, or live via the `describe` method), with
+adapters for Gemini function declarations, Bedrock Converse `toolSpec`,
+Anthropic tools, and OpenAI-compatible tools. Reference drivers:
+
+```bash
+cd agent-server
+npm install @google/genai            # Gemini
+GEMINI_API_KEY=... TOKEN=<token> TASK="Find the heading on example.com" npm run gemini
+
+npm install @aws-sdk/client-bedrock-runtime   # Bedrock
+AWS_REGION=us-east-1 TOKEN=<token> TASK="..." npm run bedrock
+```
+
+The full guide — relay hosting, vision/screenshot wiring, prompt advice —
+is in **[docs/CLOUD-AGENTS.md](docs/CLOUD-AGENTS.md)**.
 
 ## Permissions
 
@@ -199,7 +223,8 @@ extension/
     storage.js                   # ingest config + history
     template.js                  # mustache-lite renderer
     inject-page-capture.js       # exported pageCapture() injected via scripting
-    agent-protocol.js            # method set, allowlist matching, helpers
+    agent-protocol.js            # method set, JSON-RPC codec, allowlist, policy
+    agent-tools.js               # provider-neutral tool manifest + adapters
     agent-storage.js             # agent config / runtime / activity log
     agent-bridge.js              # connection + policy + action executor
     ui-common.css
@@ -208,9 +233,15 @@ extension/
   options/                       # options page (backends + agent control)
   icons/icon.svg                 # source SVG (PNGs generated at install time)
 
+docs/
+  PROTOCOL.md                    # formal wire-protocol spec (JSON-RPC 2.0)
+  CLOUD-AGENTS.md                # using Gemini / Bedrock / other cloud LLMs
+
 agent-server/                    # reference agent server (Node + ws)
   server.js                      # WebSocket server + promise-based browser API
   demo-driver.js                 # scripted autonomous task example
+  gemini-driver.js               # Gemini API function-calling driver
+  bedrock-driver.js              # Amazon Bedrock Converse toolSpec driver
   package.json
 
 scripts/

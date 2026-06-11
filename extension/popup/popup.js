@@ -33,10 +33,10 @@ async function refreshHistory() {
     div.className = "entry";
     const status = h.status === "sent" ? '<span class="pill ok">sent</span>' :
       h.status === "failed" ? '<span class="pill fail">failed</span>' :
-      `<span class="pill">${h.status}</span>`;
+      `<span class="pill">${escapeHtml(h.status)}</span>`;
     div.innerHTML = `
       <div class="meta">
-        <span>${h.kind} • ${h.backendName || "?"}</span>
+        <span>${escapeHtml(h.kind)} • ${escapeHtml(h.backendName || "?")}</span>
         <span>${status} ${new Date(h.capturedAt).toLocaleTimeString()}</span>
       </div>
       <div class="title">${escapeHtml(h.title || h.url || "(untitled)")}</div>
@@ -66,7 +66,7 @@ function renderPending() {
     pre.hidden = true;
     return;
   }
-  info.innerHTML = `<strong>${escapeHtml(pending.title || pending.url || "(untitled)")}</strong> · <span class="pill">${pending.kind}</span>`;
+  info.innerHTML = `<strong>${escapeHtml(pending.title || pending.url || "(untitled)")}</strong> · <span class="pill">${escapeHtml(pending.kind)}</span>`;
   pre.hidden = false;
   const preview = pending.markdown || pending.text || JSON.stringify(pending.payload, null, 2);
   pre.textContent = preview.length > 4000 ? preview.slice(0, 4000) + "\n…" : preview;
@@ -114,7 +114,6 @@ async function init() {
   await loadPending();
   await refreshHistory();
 
-  $$("#popup, .actions [data-action]").forEach(() => {});
   $$('[data-action]').forEach((btn) => {
     btn.addEventListener("click", () => captureAndSetPending(btn.dataset.action));
   });

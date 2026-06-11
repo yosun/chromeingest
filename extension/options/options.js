@@ -377,6 +377,7 @@ async function loadAgent() {
   $("#ag-foreground").checked = agentCfg.foreground !== false;
   $("#ag-autoreconnect").checked = agentCfg.autoReconnect !== false;
   $("#ag-autostart").checked = !!agentCfg.autoConnectOnStartup;
+  $("#ag-confirm").checked = agentCfg.confirmRequired !== false;
   $("#ag-home").value = agentCfg.homeUrl || "about:blank";
   $("#ag-rate").value = agentCfg.maxActionsPerSecond || 8;
   if ($("#ag-task-label")) $("#ag-task-label").value = res.runtime?.taskLabel || agentCfg.taskLabel || "";
@@ -397,6 +398,7 @@ function readAgentForm() {
     foreground: $("#ag-foreground").checked,
     autoReconnect: $("#ag-autoreconnect").checked,
     autoConnectOnStartup: $("#ag-autostart").checked,
+    confirmRequired: $("#ag-confirm").checked,
     homeUrl: $("#ag-home").value.trim() || "about:blank",
     maxActionsPerSecond: parseInt($("#ag-rate").value, 10) || 8
   };

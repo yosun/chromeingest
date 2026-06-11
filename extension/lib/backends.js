@@ -27,7 +27,6 @@ export async function sendToBackend(backend, capture) {
   };
 
   const rendered = renderTemplate(backend.bodyTemplate ?? "{{json:payload}}", ctx);
-  const isJson = (backend.contentType ?? "application/json").includes("json");
   const body = typeof rendered === "string" ? rendered : JSON.stringify(rendered);
 
   const headers = {
@@ -39,7 +38,7 @@ export async function sendToBackend(backend, capture) {
   const method = (backend.method || "POST").toUpperCase();
   const init = { method, headers };
   if (method !== "GET" && method !== "HEAD") {
-    init.body = isJson ? body : body;
+    init.body = body;
   }
 
   const started = Date.now();
